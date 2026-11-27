@@ -5,6 +5,9 @@
  */
 #pragma once
 
+#include <stdbool.h>
+#include "types.h"
+
 
 /****************************************************************************
  * Typedefs
@@ -14,5 +17,6 @@
 /****************************************************************************
  * External variables
  ****************************************************************************/
-extern t_state_machine_A road;
-extern t_state_machine_B crosswalk;
+extern volatile t_state_machine_A road;
+extern volatile t_state_machine_B crosswalk;
+extern volatile bool button_pressed;

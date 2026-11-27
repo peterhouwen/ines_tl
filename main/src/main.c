@@ -6,6 +6,7 @@
 #include "heartbeat.h"
 #include "init_hardware.h"
 #include "controller.h"
+#include "display.h"
 #include "traffic_light1.h"
 #include "traffic_light2.h"
 #include "button.h"
@@ -18,6 +19,7 @@ void app_main(void)
     launch_traffic_light();
     launch_traffic_light2();
     launch_button();
+    launch_display();
     //vTaskStartScheduler();
 
     for(;;)

@@ -13,6 +13,7 @@
 #include "time.h"
 #include "driver/gpio.h"
 #include "io_hal.h"
+#include "externals.h"
 
 /**
  * Brief:
@@ -37,6 +38,7 @@ extern TaskHandle_t xHandleController;
 static void IRAM_ATTR gpio_isr_handler( void *arg )
 {
     ESP_EARLY_LOGI(TAG, "Button pressed");
+    button_pressed = true;
     vTaskNotifyGiveFromISR( xHandleController,
                             NULL);
 }

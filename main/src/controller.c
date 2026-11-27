@@ -15,8 +15,9 @@
 
 static const char *TAG = "controller";
 
-t_state_machine_A road = STOP;
-t_state_machine_B crosswalk = HALT;
+volatile t_state_machine_A road = STOP;
+volatile t_state_machine_B crosswalk = HALT;
+volatile bool button_pressed = false;
 
 TaskHandle_t xHandleController = NULL;
 extern TaskHandle_t xHandleButton;
@@ -40,6 +41,7 @@ void controller(void *arg)
         ESP_LOGI(TAG, "road: go");
         vTaskDelay(5000 / portTICK_PERIOD_MS);
         ulTaskNotifyTake( pdTRUE, portMAX_DELAY);
+        button_pressed = false;
         ESP_LOGI(TAG, "Enable crosswalk");
         road = SLOW;
         ESP_LOGI(TAG, "road: slow");

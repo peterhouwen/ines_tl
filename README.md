@@ -1,7 +1,8 @@
 # ines_tl — Traffic Light
 
 Introduction to Embedded Systems: a pedestrian crossing simulated on an ESP32,
-with all LEDs and the request button wired through an MCP23017 I/O expander.
+with all LEDs and the request button wired through an MCP23017 I/O expander,
+and the light states shown on the on-board OLED.
 
 ## Overview
 
@@ -9,14 +10,21 @@ with all LEDs and the request button wired through an MCP23017 I/O expander.
 - Crosswalk light, cycling HALT → WALK → HURRY → HALT.
 - Pedestrian button: pressing it requests the crossing; the road light
   finishes its current phase and then gives the crosswalk right of way.
+  While a request is pending, the display shows `CALL`.
+- Display: shows the current road and crosswalk state.
 - Heartbeat LED, proving the system is alive.
 
 Each of these runs as its own FreeRTOS task.
 
 ## Hardware
 
-- Target: ESP32 (ESP-IDF v6.0)
+- Board: LILYGO T3 LoRa32 V1.6.1 (ESP32-PICO-D4)
+- Framework: ESP-IDF v6.0
+- Display: on-board SSD1306 OLED, 128x64, I2C address 0x3C
 - I/O expander: MCP23017 at I2C address 0x20, 100 kHz
+
+The display and the expander share I2C bus 0 (SDA 21 / SCL 22); the
+i2c_master driver serialises the transactions.
 
 ```
 ESP32                        MCP23017
@@ -41,7 +49,12 @@ GPB3  <- pedestrian button (input, pull-up, interrupt on change)
 | Controller        | `main/src/controller.c`        | Runs the light sequence, hands over right of way |
 | Traffic light     | `main/src/traffic_light1.c`    | Renders the road state to GPA            |
 | Traffic light 2   | `main/src/traffic_light2.c`    | Renders the crosswalk state to GPB       |
-| Button            | `main/src/button.c`            | Interrupt on the expander INT pin, re-armable |
+| Button            | `main/src/button.c`            | Interrupt on the expander INT pin, sets the request flag |
+| Display           | `main/src/display.c`           | Shows road/crosswalk state and pending `CALL` |
+
+Shared state (declared in `main/include/externals.h`, all `volatile`):
+`road`, `crosswalk` and `button_pressed`. The button ISR sets
+`button_pressed`; the controller clears it when it starts the crossing.
 
 Task coordination uses FreeRTOS task notifications:
 
@@ -73,6 +86,15 @@ Button press -> MCP23017 INT -> ESP32 GPIO15 ISR
 decouples the light and button tasks from the expander driver. The HAL keeps
 a shadow copy of every register it writes, so the polling tasks only
 generate I2C traffic when a light actually changes. Reads bypass the cache.
+
+### Display layer
+
+`main/src/display.c` drives the SSD1306 with the built-in `esp_lcd`
+component: the panel joins I2C bus 0 as a second device at 400 kHz. A
+1 kB frame buffer in the panel's native page format and a small embedded
+5x7 font (only the characters the UI needs) render two state lines plus
+the `CALL` indicator. The task polls the shared state every 100 ms and
+flushes the frame only when something changed.
 
 ## Build and flash
 
