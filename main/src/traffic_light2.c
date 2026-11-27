@@ -30,13 +30,14 @@ TaskHandle_t xHandleTrafficLight2 = NULL;
 void traffic_light2(void *arg)
 {
     hal_io_t io_handle;
-    uint32_t event = EVENT_CROSSWALK_NONE;
+    t_event state = EVENT_CROSSWALK_NONE;
+    uint32_t event;
 
     get_io_handle(&io_handle);
 
     while (true)
     {
-        switch (event)
+        switch (state)
         {
         case EVENT_CROSSWALK_HALT:
             io_handle.register_set_level(0x13,
@@ -63,6 +64,12 @@ void traffic_light2(void *arg)
         default: /* initial state and unknown events */
             event = ulTaskNotifyTake( pdTRUE, portMAX_DELAY);
             break;
+        }
+
+        /* a timeout returns 0: stay in the current state and try again */
+        if (event != 0)
+        {
+            state = (t_event)event;
         }
     }
 }

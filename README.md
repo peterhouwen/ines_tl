@@ -48,7 +48,7 @@ GPB3  <- pedestrian button (input, pull-up, interrupt on change)
 | Heartbeat         | `managed_components/heartbeat` | Blinks a heartbeat LED                  |
 | Controller        | `main/src/controller.c`        | Walks the phase table, sends events on every state change |
 | Traffic light     | `main/src/traffic_light1.c`    | Renders road events to GPA              |
-| Traffic light 2   | `main/src/traffic_light2.c`    | Renders crosswalk events to GPB         |
+| Traffic light 2   | `main/src/traffic_light2.c`    | Renders crosswalk events to GPB, blinks green in HURRY |
 | Button            | `main/src/button.c`            | Interrupt on the expander INT pin, sets the request flag |
 | Display           | `main/src/display.c`           | Renders road/crosswalk events and pending `CALL` |
 
@@ -61,6 +61,11 @@ change; the light and display tasks block on their notification and
 render on arrival. The sequence itself is a phase table (events,
 duration, wait-for-button) in `controller.c`, so timings live in data,
 not in a delay chain.
+
+The crosswalk task keeps its current state across notifications: in
+HURRY it toggles the green LED every 250 ms using a notify timeout,
+and a timeout (which returns no event) leaves the state unchanged, so
+the blinking continues until the controller sends HALT.
 
 The only shared variable is `button_pressed` (declared in
 `main/include/externals.h`, `volatile`): the button ISR sets it, the
