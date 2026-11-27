@@ -1,7 +1,9 @@
 /** @file externals.h
- *  @brief External variables
- * 
- *  This is the header file for the external variables.
+ *  @brief Shared variables
+ *
+ *  This is the header file for the variables shared between tasks.
+ *  button_pressed is set by the button ISR and cleared by the controller
+ *  when it starts the crossing; the display shows it as CALL.
  */
 #pragma once
 
@@ -10,13 +12,9 @@
 
 
 /****************************************************************************
- * Typedefs
- ****************************************************************************/
-
-
-/****************************************************************************
  * External variables
  ****************************************************************************/
-extern volatile t_state_machine_A road;
-extern volatile t_state_machine_B crosswalk;
 extern volatile bool button_pressed;
+
+
+/***End of File**************************************************************/

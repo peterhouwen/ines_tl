@@ -4,10 +4,11 @@
 
 /****************************************************************************
 
-The display task polls the road and crosswalk state machines and redraws
-the OLED only when a state changed. The frame buffer is kept in the
-panel's native page format (one byte per 8 vertical pixels, bit y = pixel
-row y), so a flush is a direct draw_bitmap of the whole 128x64 frame.
+The display task waits for road and crosswalk events from the controller
+and redraws the OLED only when something changed. The frame buffer is kept
+in the panel's native page format (one byte per 8 vertical pixels, bit
+y = pixel row y), so a flush is a direct draw_bitmap of the whole 128x64
+frame.
 
 Board: LILYGO T3 LoRa32 V1.6.1, on-board 0.96" SSD1306 OLED (128x64) on
 I2C bus 0 (SDA 21 / SCL 22), address 0x3C. The MCP23017 lives on the same
@@ -25,10 +26,13 @@ bus; the i2c_master driver serialises the transactions.
 #include "esp_lcd_panel_ssd1306.h"
 #include "driver/i2c_master.h"
 #include "types.h"
+#include "events.h"
 #include "externals.h"
 #include "display.h"
 
 static const char *TAG = "display";
+
+TaskHandle_t xHandleDisplay = NULL;
 
 #define DISPLAY_I2C_PORT         0
 #define DISPLAY_I2C_ADDRESS      0x3C
@@ -150,21 +154,21 @@ static void display_flush(void)
  *
  * Renders both state lines into the frame buffer and flushes.
  ****************************************************************************/
-static void display_render(void)
+static void display_render(t_state_machine_A road_state, t_state_machine_B crosswalk_state, bool call)
 {
     display_clear_row(1);
     display_draw_string(1, 0, "ROAD:");
-    display_draw_string(1, 11, state_a_string[road]);
+    display_draw_string(1, 11, state_a_string[road_state]);
 
     display_clear_row(2);
-    if (button_pressed)
+    if (call)
     {
         display_draw_string(2, 0, "CALL");
     }
 
     display_clear_row(4);
     display_draw_string(4, 0, "CROSSWALK:");
-    display_draw_string(4, 11, state_b_string[crosswalk]);
+    display_draw_string(4, 11, state_b_string[crosswalk_state]);
 
     display_flush();
 }
@@ -172,27 +176,41 @@ static void display_render(void)
 /****************************************************************************
  * Function : display_task()
  *
- * Polls the state machines and redraws on change only.
+ * Renders on events from the controller. The notification timeout keeps
+ * the CALL indicator live: a button press during the road GO phase
+ * generates no controller event, only the shared flag.
  ****************************************************************************/
 void display_task(void *arg)
 {
-    t_state_machine_A road_shown = road;
-    t_state_machine_B crosswalk_shown = crosswalk;
-    bool button_shown = button_pressed;
-
-    display_render();
+    t_state_machine_A road_state = STOP;
+    t_state_machine_B crosswalk_state = HALT;
+    bool call_shown = false;
 
     while (true)
     {
-        vTaskDelay(DISPLAY_POLL_PERIOD_MS / portTICK_PERIOD_MS);
+        uint32_t events = ulTaskNotifyTake( pdTRUE, pdMS_TO_TICKS(DISPLAY_POLL_PERIOD_MS));
+        bool redraw = false;
 
-        if (road != road_shown || crosswalk != crosswalk_shown || button_pressed != button_shown)
+        if (events & EVENT_ROAD_MASK)
         {
-            road_shown = road;
-            crosswalk_shown = crosswalk;
-            button_shown = button_pressed;
-            ESP_LOGI(TAG, "redraw: road=%d crosswalk=%d call=%d", road_shown, crosswalk_shown, button_shown);
-            display_render();
+            road_state = (t_state_machine_A)__builtin_ctz(events & EVENT_ROAD_MASK);
+            redraw = true;
+        }
+        if (events & EVENT_CROSSWALK_MASK)
+        {
+            crosswalk_state = (t_state_machine_B)__builtin_ctz((events & EVENT_CROSSWALK_MASK) >> 8);
+            redraw = true;
+        }
+        if (button_pressed != call_shown)
+        {
+            call_shown = button_pressed;
+            redraw = true;
+        }
+
+        if (redraw)
+        {
+            ESP_LOGI(TAG, "redraw: road=%d crosswalk=%d call=%d", road_state, crosswalk_state, call_shown);
+            display_render(road_state, crosswalk_state, call_shown);
         }
     }
 }
@@ -239,12 +257,10 @@ int display_init()
  ****************************************************************************/
 int launch_display()
 {
-    TaskHandle_t xHandle = NULL;
-
     display_init();
 
-    esp_err_t ret = xTaskCreate( display_task, "Display", DISPLAY_TASK_STACK_SIZE, NULL, 1, &xHandle );
-    configASSERT( xHandle );
+    esp_err_t ret = xTaskCreate( display_task, "Display", DISPLAY_TASK_STACK_SIZE, NULL, 1, &xHandleDisplay );
+    configASSERT( xHandleDisplay );
 
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "Task creation failed: %s", esp_err_to_name(ret));

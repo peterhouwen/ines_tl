@@ -46,22 +46,32 @@ GPB3  <- pedestrian button (input, pull-up, interrupt on change)
 | Task              | File                  | Role                                            |
 |-------------------|-----------------------|-------------------------------------------------|
 | Heartbeat         | `managed_components/heartbeat` | Blinks a heartbeat LED                  |
-| Controller        | `main/src/controller.c`        | Runs the light sequence, hands over right of way |
-| Traffic light     | `main/src/traffic_light1.c`    | Renders the road state to GPA            |
-| Traffic light 2   | `main/src/traffic_light2.c`    | Renders the crosswalk state to GPB       |
+| Controller        | `main/src/controller.c`        | Walks the phase table, sends events on every state change |
+| Traffic light     | `main/src/traffic_light1.c`    | Renders road events to GPA              |
+| Traffic light 2   | `main/src/traffic_light2.c`    | Renders crosswalk events to GPB         |
 | Button            | `main/src/button.c`            | Interrupt on the expander INT pin, sets the request flag |
-| Display           | `main/src/display.c`           | Shows road/crosswalk state and pending `CALL` |
+| Display           | `main/src/display.c`           | Renders road/crosswalk events and pending `CALL` |
 
-Shared state (declared in `main/include/externals.h`, all `volatile`):
-`road`, `crosswalk` and `button_pressed`. The button ISR sets
-`button_pressed`; the controller clears it when it starts the crossing.
+Tasks communicate through FreeRTOS task notifications carrying events;
+there are no shared state globals. Events are bitmasks defined in
+`main/include/events.h`: road events in bits 0-3, crosswalk events in
+bits 8-10, sent with `eSetBits` so one notification can carry both. The
+controller notifies the traffic lights and the display on every state
+change; the light and display tasks block on their notification and
+render on arrival. The sequence itself is a phase table (events,
+duration, wait-for-button) in `controller.c`, so timings live in data,
+not in a delay chain.
 
-Task coordination uses FreeRTOS task notifications:
+The only shared variable is `button_pressed` (declared in
+`main/include/externals.h`, `volatile`): the button ISR sets it, the
+controller clears it when it starts the crossing, and the display shows
+it as `CALL`.
 
 ```
 Button press -> MCP23017 INT -> ESP32 GPIO15 ISR
-    -> notifies controller -> road SLOW -> road STOP
-    -> crosswalk WALK -> HURRY -> HALT
+    -> notifies controller (waiting during GO)
+    -> road SLOW -> road STOP -> crosswalk WALK -> HURRY -> HALT
+       (each transition: event to traffic lights + display)
     -> notifies button (re-armed)
 ```
 
@@ -84,8 +94,8 @@ Button press -> MCP23017 INT -> ESP32 GPIO15 ISR
 
 `main/src/io_hal.c` defines a small HAL (function pointer table) that
 decouples the light and button tasks from the expander driver. The HAL keeps
-a shadow copy of every register it writes, so the polling tasks only
-generate I2C traffic when a light actually changes. Reads bypass the cache.
+a shadow copy of every register it writes, so only real state changes
+generate I2C traffic. Reads bypass the cache.
 
 ### Display layer
 
@@ -93,7 +103,7 @@ generate I2C traffic when a light actually changes. Reads bypass the cache.
 component: the panel joins I2C bus 0 as a second device at 400 kHz. A
 1 kB frame buffer in the panel's native page format and a small embedded
 5x7 font (only the characters the UI needs) render two state lines plus
-the `CALL` indicator. The task polls the shared state every 100 ms and
+the `CALL` indicator. The task blocks on events from the controller and
 flushes the frame only when something changed.
 
 ## Build and flash

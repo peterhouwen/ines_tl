@@ -15,11 +15,12 @@ void app_main(void)
 {
     launch_heartbeat();
     init_hardware();
-    launch_controller();
+    /* controller last: it sends initial events to the other tasks */
     launch_traffic_light();
     launch_traffic_light2();
     launch_button();
     launch_display();
+    launch_controller();
     //vTaskStartScheduler();
 
     for(;;)
